@@ -1,0 +1,37 @@
+{
+  "name": "mistbound-jianghu",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build && node scripts/cache.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "e2e": "playwright test",
+    "preview": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "@angular/cdk": "^22.3.5",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/material": "^22.3.5",
+    "@angular/platform-browser": "^22.3.4",
+    "lucide": "0.577.0",
+    "rxjs": "^7.8.2",
+    "three": "^0.188.0",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
+    "@fontsource/noto-serif-tc": "^6.0.0",
+    "@playwright/test": "1.56.1",
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.188.0",
+    "sharp": "^0.34.5",
+    "tsx": "^4.21.0",
+    "typescript": "~6.0.3"
+  }
+}
