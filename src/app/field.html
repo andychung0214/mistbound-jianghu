@@ -1,0 +1,41 @@
+<canvas #land class="terrain" aria-label="城鎮街道，點選地面行走，靠近後按 E 互動"></canvas>
+<div class="edge"></div>
+<div class="pad"><span></span></div>
+@if(!ready){<div class="waiting">入 城 中</div>}
+@if(ready){
+  @for(o of roads.places;track o){
+    @let quest=main===o.site&&!o.chest;
+    @let path=errands.includes(o.site)&&!o.chest;
+    <button class="pin" [class.main-spot]="quest" [class.chest]="o.chest" [class.near]="o===nearby" [class.path]="path"
+      [attr.aria-label]="regions[player.region].sites[o.site]+(o.chest?' 寶箱':' '+names[o.site])"
+      (click)="to(o.site,o.chest)">
+      <i-g [name]="o.chest?'Gift':quest?'Sword':path?'Feather':o.site===side?'ScrollText':'MessageCircle'"/>
+      @if(!o.chest){<span>{{names[o.site]}}</span>}
+    </button>
+  }
+  @if(nearby||exit!==-1){
+    <button class="interact" (click)="action()"><kbd>E</kbd>
+      {{nearby?(nearby.chest?'開啟寶箱':'對話 · '+names[nearby.site]):'出城 · '+regions[exit].name}}
+      <i-g name="ChevronRight"/>
+    </button>
+  }@else if(destination){
+    <button class="interact" (click)="stop()"><i-g name="Wind"/>前往{{destination}} <i-g name="X"/></button>
+  }
+}
+<aside class="radar">
+  <button (click)="local.emit()" class="compass" aria-label="城鎮地圖">
+    <canvas #mini width="320" height="320"></canvas><span>北</span>
+  </button>
+  <button class="map-link" (click)="local.emit()"><i-g name="MapPin"/>城鎮地圖</button>
+</aside>
+@if(ready&&!flat){
+  <div class="camera">
+    <button title="左轉 Q" aria-label="向左旋轉" (click)="rotate(-1)"><i-g name="RotateCcw"/></button>
+    <button title="右轉 R" aria-label="向右旋轉" (click)="rotate(1)"><i-g name="RotateCcw"/></button>
+    <button title="拉近" aria-label="拉近" (click)="magnify(-1)"><i-g name="Plus"/></button>
+    <button title="拉遠" aria-label="拉遠" (click)="magnify(1)"><i-g name="Minus"/></button>
+  </div>
+}
+@if(ready&&!nearby&&!destination&&exit===-1){
+  <div class="how"><span>{{flat?'平面地圖 · ':''}}</span><span class="desk">WASD 移動　Shift 疾行　E 互動</span><span class="touch">點地或拖曳行走 · 點人物互動</span></div>
+}

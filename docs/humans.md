@@ -1,0 +1,13 @@
+# 立體人物
+
+原本的主角與配角立繪作為臉部材質，主角立繪與立體模型共用五官微調與面飾處理。戰鬥對手的材質圖集位於 `public/humans/foes.webp`，由內建 image_gen 產生八張原創面容，後續以 WebP 儲存。絲綢、繡紋與髮絲在執行時繪製。
+
+## 對手臉部材質圖集提示詞
+
+One artist's professional historical Chinese Wuxia video game character diffuse texture atlas, photorealistic, wide 2:1 horizontal single image, arranged as 4 equal columns and 2 equal rows with no gaps or dividing lines; each of the 8 squares contains an evenly lit extreme closeup front-facing head cropped right below the chin, ears visible, filling the entire tile, flat neutral ambient diffuse lighting. ALL faces are on the same scale, eyes at the centerline of each tile, both ears clearly visible, perfectly symmetrical looking directly forward facing camera, chin and brow in frame. Male adult Chinese fighters, 8 different and distinct faces, authentic 12th-century Chinese, weathered natural lived-in faces and pores, no headwear, no makeup, black hair tied back, neutral closed mouth and intimidating focused intense expression ready for combat. Row one four different men in order: muscular weathered age 34 angry stubble, handsome young clean shaven 24 sharp cheekbones, rugged stocky 45 lively mustache sideburns, sallow balding thin 41 with one cheek scar. Row two four different men: clean-shaven old gray hair 65 white brows, thick black bearded 42 bloodshot eyes, cunning angular 49 goatee and high brow, white bearded elder 70. Neutral medium gray studio backdrop. NO visible neck, text, letters, logos or numbers. Film quality pores and sharp detail.
+
+## 織錦材質圖集提示詞
+
+`public/humans/silk.webp` 使用內建 image_gen 產生，供各門派衣物與繡邊共用。
+
+Make a single square, perfectly flat photographic material texture for historical Chinese wuxia period male warrior robe. One flat uncut bolt of dark charcoal grey and silver brocade silk, filling the entire frame, viewed orthographically looking directly down. MONOCHROME GREYSCALE ONLY. Game art cloth diffuse texture, no folds, no shine, no lighting gradient, no shadows. Across the entire middle surface, detailed flowing quiet tone-on-tone elegant lightly etched ancient Chinese auspicious clouds and cranes, shan shui motifs woven into dark charcoal textile, subtle restrained patterns. Along just the TOP 12% and BOTTOM 12% horizontal edges of the square: elaborate continuous traditional Chinese bronze scrollwork border embroidery with 2 parallel silver piping lines and flowing tiny repeating Chinese cloud swirls, bright silver contrast. Must tile seamlessly from left to right. No letters, no text, no signatures, no frame, no modern elements, no clothes or human figures. Extreme close up, flat, sharp fine thread details.

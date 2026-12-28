@@ -82,7 +82,7 @@ function pavement(region: number) {
   const map = canvasMap(1536, (ctx) => {
     let seed = 893;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const palettes = ['#6a7472', '#66746b', '#888f9b', '#98856e'];
+    const palettes = ['#667270', '#606c63', '#8d95a1', '#aa8e71'];
     ctx.fillStyle = palettes[palette]!;
     ctx.fillRect(0, 0, 1536, 1536);
     for (let i = 0; i < 3400; i++) {
@@ -127,8 +127,8 @@ function pavement(region: number) {
     weather.addColorStop(1, '#081522b8');
     ctx.fillStyle = weather;
     ctx.fillRect(-768, -768, 1536, 1536);
-    ctx.globalAlpha = 0.89;
-    ornament(ctx, 348, false);
+    ctx.globalAlpha = 0.72;
+    ornament(ctx, 462, false);
     ctx.globalAlpha = 1;
     const film = ctx.getImageData(0, 0, 1536, 1536);
     const pixels = film.data;
@@ -146,6 +146,7 @@ function pavement(region: number) {
 }
 
 export class Court {
+  private readonly panels:{x:number;z:number;model:T.Group;decor:T.Object3D[]}[]=[];
   private readonly motes: T.InstancedMesh;
   private readonly lamps: T.Sprite[] = [];
   private readonly flaps: T.Group[] = [];
@@ -154,17 +155,61 @@ export class Court {
 
   constructor(scene: T.Scene, region: number, haze: T.Texture) {
     this.snow = region % 4 === 2;
-    const ground = new T.MeshPhongMaterial({ map: pavement(region), shininess: 15, specular: 0x474f58 });
-    const stage = mesh(scene, new T.CircleGeometry(8, 100), ground);
-    stage.rotation.x = -pi / 2;
-    const fixed = group(scene);
-    const timber = paint(region % 4 === 3 ? 0x60312a : 0x35252a);
-    const stone = paint(0x616366);
-    const bronze = paint(0xab7544, 36, 0x998770);
-    const black = paint(0x17171e);
-    const fire = new T.MeshBasicMaterial({ color: 0xffb45a });
-    const red = new T.MeshPhongMaterial({ color: 0xed6231, emissive: 0xae1b0d });
-    const flag = paint(0x8f2424);
+    const ground = new T.MeshPhongMaterial({map:pavement(region),shininess:9,specular:0x3c454f});
+    const stage=mesh(scene,new T.PlaneGeometry(14,14),ground);
+    stage.rotation.x=-pi/2;
+    const timber=paint(region%4===3?0x60312a:0x35252a);
+    const stone=paint(0x616366);
+    const bronze=paint(0xab7544,36,0x998770);
+    const black=paint(0x17171e);
+    const fire=new T.MeshBasicMaterial({color:0xffb45a});
+    const red=new T.MeshPhongMaterial({color:0xed6231,emissive:0xae1b0d});
+    const flag=paint(0x8f2424);
+    const granite=paint(0x313e45),jade=paint(0x172a34);
+    const base=group(scene);
+    box(base,granite,0,-1.4,0,13.72,2.72,13.72);
+    box(base,jade,0,-3.7,0,13.3,6.3,13.3);
+    const graniteSet=[0x202c31,0x29373c,0x25323b,0x2d393d].map(color=>paint(color));
+    for (const y of [-.065,-.31,-1.45]) {
+      box(base,stone,0,y,0,14.19,.119,14.19);
+      box(base,bronze,0,y-.087,0,14.05,.05,14.05);
+    }
+    for(let s=0;s<4;s++){
+      const platform=group(base);
+      platform.rotation.y=s*pi/2;
+      for(let row=0;row<9;row++){
+        for(let k=0;k<10;k++){
+          const x=(k-4.5+(row%2)*.4)*1.26;
+          box(platform,graniteSet[(k*11+row*7+Math.floor(row*k*.7))%4],x,-1.8-row*.52,-6.9,1.234,.493,.094);
+        }
+      }
+      for(const j of [-1,1]){
+        box(platform,granite,j*6.48,-3.7,-6.81,.746,4.41,.469);
+        box(platform,jade,j*6.48,-3.73,-7.062,.457,4.412,.055);
+        for (let k=0;k<5;k++)box(platform,bronze,j*6.48,-2.06-.817*k,-7.099,.202,.202,.03).rotation.z=pi/4;
+      }
+      for(let k=0;k<7;k++){
+        const x=(k-3)*1.94;
+        box(platform,black,x,-.898,-6.873,1.73,.845,.122);
+        box(platform,jade,x,-.898,-6.94,1.56,.706,.11);
+        const square=box(platform,bronze,x,-.885,-7,.3,.3,.034);
+        square.rotation.z=pi/4;
+        const inset=box(platform,granite,x,-.885,-7.035,.211,.211,.035);
+        inset.rotation.z=pi/4;
+        for (const sign of [-1,1]){
+          box(platform,bronze,x+sign*.47,-.886,-7,.42,.019,.021);
+          box(platform,bronze,x+sign*.388,-.813,-7,.17,.019,.021);
+          box(platform,bronze,x+sign*.388,-.959,-7,.17,.019,.021);
+        }
+      }
+      for(const z of [-6.93,-6.81,-6.27])box(platform,bronze,0,.003,z,-z*2,.011,.032);
+      for(let j=-9;j<=9;j++){
+        const mark=box(platform,bronze,j*.667,.008,-6.543,.114,.017,.114);
+        mark.rotation.y=pi/4;
+      }
+    }
+    batch(base);
+    let fixed=group(scene);
     const railing = (x: number, z: number, a: number, i: number) => {
       const pole = group(fixed, x, 0, z);
       pole.rotation.y = -a;
@@ -172,7 +217,7 @@ export class Court {
       box(pole, timber, 0, 0.42, 0, 0.244, 0.8, 0.244);
       box(pole, bronze, 0, 0.797, 0, 0.269, 0.062, 0.269);
       box(pole, black, 0, 0.849, 0, 0.329, 0.081, 0.329);
-      if (i !== 3) {
+      if (i !== 2) {
         oval(pole, bronze, 0, 0.944, 0, 0.106, 0.108, 0.106);
         return;
       }
@@ -233,33 +278,49 @@ export class Court {
       flap.rotation.z = 0.043;
       this.flaps.push(cloth);
     };
-    const step = 0.247;
-    for (let i = -6; i <= 6; i++) {
-      const a = step * i;
-      railing(Math.sin(a) * 6.32, -Math.cos(a) * 6.32, a, Math.abs(i));
-      const bar = group(fixed, Math.sin(a + step / 2) * 6.27, 0, -Math.cos(a + step / 2) * 6.27);
-      bar.rotation.y = -a - step / 2;
-      for (const y of [0.184, 0.644]) box(bar, timber, 0, y, 0, 1.56, 0.082, 0.099);
-      for (let j = -2; j <= 2; j++) box(bar, timber, 0.234 * j, 0.39, 0, 0.05, 0.432, 0.055);
-      box(bar, bronze, 0, 0.714, 0, 1.56, 0.015, 0.105);
+
+    for(let edge=0;edge<4;edge++){
+      const a=edge*pi/2, sn=Math.sin(a), cs=Math.cos(a);
+      const point=(k:number)=>[sn*6.72+cs*k*1.68,-cs*6.72+sn*k*1.68];
+      if(edge)fixed=group(scene);
+      const lampCount=this.lamps.length,flapCount=this.flaps.length;
+      for(let i=-4;i<=4;i++){
+        const [x,z]=point(i);
+        if(i!==4)railing(x,z,a,Math.abs(i));
+        if(i===4)continue;
+        const [bx,bz]=point(i+.5);
+        const bar=group(fixed,bx,0,bz);
+        bar.rotation.y=-a;
+        for (const y of [.184,.644])box(bar,timber,0,y,0,1.71,.082,.099);
+        for(let j=-2;j<=2;j++)box(bar,timber,.248*j,.39,0,.052,.435,.055);
+        box(bar,bronze,0,.714,0,1.71,.017,.104);
+        if(this.snow)box(bar,stone,0,.739,0,1.71,.042,.1);
+      }
+      batch(fixed);
+      this.panels.push({model:fixed,x:sn,z:-cs,decor:[...this.lamps.slice(lampCount),...this.flaps.slice(flapCount)]});
     }
-    batch(fixed);
     const leaves = new T.MeshBasicMaterial({
       color: [0xf08b47, 0xced77f, 0xffffff, 0xffc265][region % 4]!,
       side: T.DoubleSide,
     });
-    this.motes = new T.InstancedMesh(new T.OctahedronGeometry(1), leaves, 86);
-    this.motes.frustumCulled = false;
+    this.motes = new T.InstancedMesh(new T.OctahedronGeometry(1), leaves, 110);
+    this.motes.frustumCulled=false;
     scene.add(this.motes);
   }
 
-  animate(t: number) {
+  animate(t: number, camera: T.Camera, zoom:number) {
+    for (const panel of this.panels) {
+      const near = panel.x * camera.position.x + panel.z * camera.position.z > 0;
+      // Avoid occluding units on the nearest two edges during a strike.
+      panel.model.visible = !near;
+      for (const decoration of panel.decor) decoration.visible = !near;
+    }
     const dummy = this.dummy,
       snow = this.snow;
     for (let i = 0; i < this.motes.count; i++) {
       const s = 0.7 + 0.45 * Math.sin(i * 67.856);
       dummy.position.set(
-        ((i * 1.267 + t * 0.976) % 17) - 8 + 0.334 * Math.cos(i + t * 2.13),
+        ((i * 1.267 + t * 0.976) % 23) - 11 + 0.334 * Math.cos(i + t * 2.13),
         6 - ((i * 2.967 + t * (snow ? 0.71 : 0.47)) % 6) + 0.084 * Math.sin(i + t * 2.67),
         ((i * 3.413) % 11) - 8.3,
       );

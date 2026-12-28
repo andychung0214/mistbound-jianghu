@@ -4,6 +4,7 @@ import {
   Battle, arts, chestSites, cost, current, equip, finish, health, itemName, level,
   loot, need, newGame, power, qi, randomize, rank, recruit, target, train, unlocked, validSave,
 } from '../src/app/engine';
+import { Tactics } from '../src/app/tactics';
 import { endings, names, regions } from '../src/app/story';
 import { Meridian } from '../src/app/training';
 
@@ -25,12 +26,14 @@ test('存檔可往返 JSON，擋下不存在的地區、未習得武學和越界
   const p = hero();
   assert.ok(validSave(JSON.parse(JSON.stringify(p))));
   for (const patch of [
-    { v: 2 }, { name: '' }, { chapter: 97 }, { region: 1 }, { site: 6 },
+    { v: 2 }, { name: '' }, { chapter: 97 }, { region: 12 }, { site: 6 }, { branches: [8, 0, -1] }, { visits: [2] },
+    { position: { x: 0, z: NaN, region: 0 } }, { decisions: [1] },
     { active: [0, 2] }, { mastery: [] }, { pills: -1 }, { exp: NaN },
     { face: 3 }, { hair: -1 }, { gear: 3 }, { robe: 4 }, { choices: [0] },
     { forged: [0, 13] }, { attributes: [10, 10, 10, 10, 10, 19] },
   ]) assert.equal(validSave({ ...p, ...patch }), false, JSON.stringify(patch));
   assert.equal(validSave(null), false);
+  assert.ok(validSave({ ...p, region: 11, branches: [0, 7, -1], visits:Array(72).fill(0) }));
 });
 
 test('寶箱各限開一次，補品與裝備分開取得，舊裝備可換回', () => {
@@ -227,13 +230,19 @@ for (const long of [false, true]) {
     const used = new Set<number>();
     function duel(main: boolean) {
       const b = new Battle(p, main);
+      const tactics = new Tactics(b);
       const label = `第 ${p.chapter + 1} 回，${b.name}`;
       if (main) assert.equal(b.boss, p.chapter % 8 === 7, label);
       while (!b.victory && !b.lost && b.turn < 120) {
-        const id = move(b);
+        let id = move(b);
+        if (tactics.plan(id) === -1) id = tactics.plan(0) < 0 ? -1 : 0;
+        tactics.step(tactics.plan(id));
         used.add(id);
-        b.act(id, rng);
-        if (!b.victory) b.respond(rng);
+        tactics.strike(id, rng);
+        if (!b.victory) {
+          tactics.advanceEnemy();
+          tactics.counter(rng);
+        }
         turns++;
       }
       assert.ok(b.victory && !b.lost, `${label}，剩餘敵方氣血 ${b.foe}`);

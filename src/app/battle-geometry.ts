@@ -132,7 +132,7 @@ export function burn(map: T.Texture, color: number) {
   });
 }
 
-export function disposeScene(scene: T.Scene) {
+export function disposeScene(scene: T.Object3D) {
   const materials = new Set<T.Material>();
   const textures = new Set<T.Texture>();
   const geometries = new Set<T.BufferGeometry>();

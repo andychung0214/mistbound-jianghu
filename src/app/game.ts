@@ -9,12 +9,16 @@ import {GameSound} from './sound';
 import type {Arena} from './arena';
 import {Meridian} from './training';
 import {Escort} from './escort';
+import {FieldComponent} from './field';
+import {paths,resident,type Errand} from './wander';
+import {Tactics,reach} from './tactics';
+import type {Landmark} from './roads';
 
 const delays=[45,23,0];
 const key='mistbound-v1-';
 const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 type Page='title'|'create'|'map'|'dialogue'|'battle'|'ending';
-type Pane=''|'settings'|'guide'|'slots'|'journey'|'inventory'|'arts'|'status'|'location'|'result'|'world'|'training'|'loot'|'abandon'|'confirm'|'escort';
+type Pane=''|'settings'|'guide'|'slots'|'journey'|'inventory'|'arts'|'status'|'location'|'result'|'world'|'training'|'loot'|'abandon'|'confirm'|'escort'|'local'|'paths'|'tactical';
 function read(id:string){
   try{return JSON.parse(localStorage.getItem(key+id)||'null');}catch{return null;}
 }
@@ -22,7 +26,7 @@ function read(id:string){
 @Component({
   selector:'mist-game',
   standalone:true,
-  imports:[Icon,FormsModule,MatSliderModule,PortraitComponent],
+  imports:[Icon,FormsModule,MatSliderModule,PortraitComponent,FieldComponent],
   templateUrl:'./game.html'
 })
 export class Game {
@@ -39,7 +43,27 @@ export class Game {
   readonly regions=regions;
   readonly names=names;
   readonly leaves=Array.from({length:14},(_,i)=>i);
-  readonly spots=[[83,62],[36,35],[19,62],[62,33],[62,75],[44,56]];
+  @ViewChild(FieldComponent) field?:FieldComponent;
+  readonly resident=resident;
+  readonly paths=paths;
+  readonly reach=reach;
+  tactics?:Tactics;
+  fieldId=0;
+  going?:{site:number; chest:boolean};
+  speakerOverride='';
+  branch=-1;
+  excursion?:{id:number;choice:Errand['choices'][number];step:Errand};
+  impact={x:50,y:40};
+  get currentChoices(){return this.branch<0?this.region.side.choices:this.nextMission(this.branch)!.choices;}
+  nextMission(i:number):Errand|undefined{return paths[i]?.steps[this.player.branches?.[i]??0];}
+  atSite(i:number){
+    const mission=this.nextMission(i);
+    return mission?.region===this.player.region&&mission.site===this.player.site;
+  }
+  get errands(){return paths.flatMap((_,i)=>{
+    const m=this.nextMission(i);
+    return m?.region===this.player.region?[m.site]:[];
+  });}
   readonly creation=[
     {key:'face',name:'面容',options:['清俊','剛毅','疏狂']},
     {key:'hair',name:'髮式',options:['高束','披髮','冠髻']},
@@ -51,11 +75,11 @@ export class Game {
     ['踏入江湖','Sword'],['再續前緣','ScrollText'],['遊戲設定','Settings']
   ];
   readonly mapMenu=[
-    ['status','俠客','UserRound'],['inventory','行囊','Backpack'],['arts','武學','BookOpen'],['journey','見聞','ScrollText'],['world','輿圖','Map'],['slots','存檔','Save'],['settings','設定','Settings']
+    ['status','俠客','UserRound'],['inventory','行囊','Backpack'],['arts','武學','BookOpen'],['paths','奇遇','Feather'],['journey','見聞','ScrollText'],['world','輿圖','Map'],['slots','存檔','Save'],['settings','設定','Settings']
   ] as const;
   readonly endings=['萬家燈火','一橋春水','孤城長夜'];
   readonly artIcons={sword:'Sword',fist:'Hand',storm:'Zap',fire:'Flame'};
-  readonly titles:Record<Pane,string>={'':'',settings:'遊戲設定',guide:'江湖指南',slots:'江湖存檔',journey:'江湖見聞',inventory:'隨身行囊',arts:'武學祕笈',status:'俠客小傳',location:'',result:'',world:'天下輿圖',training:'經脈修行',loot:'開啟寶箱',abandon:'暫避鋒芒',confirm:'確認覆寫',escort:'三站護鏢'};
+  readonly titles:Record<Pane,string>={'':'',settings:'遊戲設定',guide:'江湖指南',slots:'江湖存檔',journey:'江湖見聞',inventory:'隨身行囊',arts:'武學祕笈',status:'俠客小傳',location:'',result:'',world:'天下輿圖',training:'經脈修行',loot:'開啟寶箱',abandon:'暫避鋒芒',confirm:'確認覆寫',escort:'三站護鏢',local:'城鎮地圖',paths:'江湖奇遇',tactical:'戰棋指南'};
   page:Page='title';
   pane:Pane='';
   selected=0;
@@ -106,7 +130,7 @@ export class Game {
   get remaining(){return 60-this.draft.attributes.reduce((a,b)=>a+b,0);}
   get line(){return this.dialogue[this.index];}
   get text(){return this.line[1].replaceAll('{name}',this.player.name);}
-  get speaker(){const i=this.line[0];return i===-1?this.player.name:i===-2?this.dialogTitle:names[i];}
+  get speaker(){const i=this.line[0];return i===-1?this.player.name:i===-2?this.dialogTitle:this.speakerOverride||names[i];}
   get owned(){return e.arts.slice(0,e.unlocked(this.player));}
   get background(){return 'url("art/region-'+this.player.region+'.webp")';}
   get available(){return this.slots.findIndex(s=>!s);}
@@ -170,7 +194,11 @@ export class Game {
     catch{this.timeSaved=false;this.notify('無法寫入本機，請匯出存檔備份');}
   }
   enter(data:e.Save,i:number){
-    this.player=structuredClone(data);this.slot=i;this.step=0;this.selectedArt=0;
+    this.player=structuredClone(data);this.slot=i;
+    this.fieldId++;this.going=undefined;
+    this.player.branches??=[0,0,0];
+    this.player.visits??=Array(72).fill(0);
+    this.player.decisions??=['','',''];this.step=0;this.selectedArt=0;
     this.pending=undefined;this.map();this.persist();
   }
   useSlot(i:number){
@@ -197,22 +225,73 @@ export class Game {
   }
   home(){
     if(this.page==='map')this.persist();
-    this.slot=-1;this.pane='';this.page='title';this.selected=0;this.sound.play('theme');
+    this.branch=-1;this.excursion=undefined;this.slot=-1;this.pane='';this.page='title';this.selected=0;this.sound.play('theme');
   }
   map(){
     this.page='map';this.pane='';this.sound.play('theme');
   }
-  visit(site:number){this.player.site=site;this.persist();this.open('location');}
-  travel(region:number){this.player.region=region;this.player.site=2;this.persist();this.close();}
+  meet(o:Landmark){
+    if(this.page!=='map'||this.pane||!this.field?.roads.near(o))return;
+    this.player.site=o.site;
+    if(o.chest){
+      const text=e.loot(this.player,o.site);
+      if(!text)return;
+      this.field.openChest(o.site);this.lootText=text;this.open('loot');this.sound.effect('loot');
+    }else this.open('location');
+    this.persist();
+  }
+  loaded(){
+    if(this.going&&this.field?.ready){
+      const {site,chest}=this.going;
+      this.going=undefined;this.field.to(site,chest);
+    }
+  }
+  visit(site:number,chest=false,region=this.player.region){
+    this.pane='';
+    this.going={site,chest};
+    if(region!==this.player.region)this.travel(region,true);
+    else this.loaded();
+  }
+  travel(region:number,keepRoute=false){
+    if(!keepRoute)this.going=undefined;
+    if(region!==this.player.region){
+      this.player.region=region;this.player.site=0;delete this.player.position;
+      this.fieldId++;this.persist();
+    }
+    this.pane='';
+  }
   follow(){
     if(this.done){this.rollCredits();return;}
-    if(!this.localGoal)this.travel(this.area);
-    this.visit(this.goal.site);
+    this.visit(this.goal.site,false,this.area);
   }
-  take(){
-    const text=e.loot(this.player,this.player.site);
-    if(!text)return;
-    this.lootText=text;this.open('loot');this.sound.effect('loot');this.persist();
+  chat(){
+    const p=this.player;const key=p.region*6+p.site;
+    const person=resident(p.region,p.site,p.chapter,p.visits![key]++);
+    this.persist();this.talk(person.lines,this.region.sites[p.site],()=>this.map(),false,person.name);
+  }
+  mission(id:number){
+    const m=this.nextMission(id);
+    if(!m||!this.atSite(id))return;
+    this.branch=id;
+    this.talk(m.before,m.title,()=>this.map(),true,resident(m.region,m.site).name);
+  }
+  private completeMission(route:NonNullable<Game['excursion']>){
+    const p=this.player,c=route.choice;
+    p.branches![route.id]=c.next;
+    p.decisions![route.id]=c.label;
+    p.silver+=c.next<0?300:60;p.renown+=c.next<0?12:4;
+    p.exp=Math.min(98000,p.exp+(p.long?70:350));
+    if(c.next<0){
+      p.pills+=5;p.elixirs+=3;
+      e.train(p,p.active[p.active.length-1],650);
+    }
+    this.persist();
+  }
+  private finishMission(route:NonNullable<Game['excursion']>){
+    const {step,choice}=route;
+    this.excursion=undefined;
+    const message=choice.next<0?'奇遇完成　閱歷 +12　銀兩 +300　獲得藥品與武學心得':'奇遇推進　閱歷 +4　銀兩 +60';
+    this.talk(choice.after,step.title,()=>{this.map();this.notify(message);},false,resident(step.region,step.site).name);
   }
   buy(i:number){
     const price=i?25:18;
@@ -264,7 +343,8 @@ export class Game {
     this.sound.effect('loot');this.persist();
   }
 
-  talk(lines:Line[],title:string,after:()=>void,choice=false){
+  talk(lines:Line[],title:string,after:()=>void,choice=false,speaker=''){
+    this.speakerOverride=speaker;
     this.dialogue=lines;this.index=0;this.dialogTitle=title;this.choice=choice;
     this.pane='';this.page='dialogue';this.sound.play('story');this.runAfter=after;
     this.type();
@@ -299,6 +379,14 @@ export class Game {
     this.talk(s.before,s.title,()=>this.map(),true);
   }
   choose(i:number){
+    if(this.branch>=0){
+      const id=this.branch,step=this.nextMission(id)!;
+      this.branch=-1;this.choice=false;
+      const route={id,step,choice:step.choices[i]};
+      if(route.choice.enemy){this.excursion=route;void this.fight(false);}
+      else{this.completeMission(route);this.finishMission(route);}
+      return;
+    }
     const p=this.player;
     p.choices[p.region]=i;p.silver+=i===0?40:120;p.renown+=3;p.pills+=2;
     this.persist();
@@ -318,41 +406,83 @@ export class Game {
     this.log='拔劍出鞘……';this.damage='';
     this.sound.play('battle');
     const b=this.battle=new e.Battle(this.player,main);
+    if(this.excursion?.choice.enemy)b.name=this.excursion.choice.enemy;
+    const tactics=this.tactics=new Tactics(b);
     this.cd.detectChanges();
     try{
       const {Arena}=await import('./arena');
       if(b!==this.battle)return;
-      this.arena=new Arena(this.stage!.nativeElement,{...this.player,boss:b.boss,quality:this.prefs.quality});
-      this.log='見招拆招，交替使用不同招式可累積連擊';
+      this.arena=new Arena(this.stage!.nativeElement,{...this.player,boss:b.boss,quality:this.prefs.quality},tile=>this.stepTo(tile));
+      this.arena.setBoard(tactics.board());
+      this.log='點藍格移動，或選招自動接近對手';
     }catch{this.log='無法載入演武場，仍可使用下方招式對戰';}
     this.ready=true;this.cd.markForCheck();
+  }
+  preview(id?:number){
+    if(this.busy||!this.tactics||this.pane)return;
+    this.arena?.setBoard(this.tactics.board(id));
+  }
+  stepTo(tile:number){
+    const t=this.tactics;
+    if(!t||!this.ready||this.busy||this.pane)return;
+    if(tile===t.enemy){this.move(0);return;}
+    if(!t.step(tile)){this.notify('請選擇步數內的空格');return;}
+    this.log=t.shelter?'已進入掩護 · 遠攻傷害降低 40%':'尚可移動 '+t.remaining+' 格 · 選招結束回合';
+    this.walkBoard();
+  }
+  undoStep(){
+    if(!this.tactics||this.busy)return;
+    this.tactics.undo();this.log='已返回本回合起點';this.walkBoard();
+  }
+  private async walkBoard(){
+    const t=this.tactics!;
+    this.busy=true;this.arena?.setBoard(t.board(undefined,true),true);this.cd.markForCheck();
+    await pause(380);
+    if(this.tactics!==t)return;
+    this.busy=false;this.preview();this.cd.markForCheck();
   }
   async move(id:number){
     const b=this.battle;
     if(!b||this.busy||!this.ready||this.pane||!b.can(id))return;
+    const t=this.tactics!;
+    const dest=t.plan(id);
+    if(dest<0){this.notify('距離不足，請調整走位或守勢待機');return;}
     this.busy=true;
-    const wait=this.prefs.fast?410:930;
+    this.cd.detectChanges();
+    if(dest!==t.hero){
+      t.step(dest);this.arena?.setBoard(t.board(undefined,true),true);
+      await pause(385);
+    }else this.arena?.setBoard(t.board(undefined,true));
+    const wait=this.prefs.fast?485:1100;
     const kind=id===-1?'guard':id<0?'heal':e.arts[id].kind;
     this.arena?.strike('hero',kind,wait*.92);
     this.log=this.player.name+'・'+this.action(id);
     this.sound.effect(kind==='sword'||kind==='storm'?'sword':id<0?'ui':'fist');
     await pause(wait*.42);
-    const hit=b.act(id);
+    const hit=t.strike(id);
+    this.impact=this.arena?.point(id<0?t.hero:t.enemy)??{x:id<0?30:70,y:38};
     this.damage=(hit.critical?'會心 ':'')+(hit.hp>0?'−'+hit.hp:hit.hp<0?'+'+(-hit.hp):hit.label);
     this.victim=id<0?'hero':'foe';this.log=hit.label+(b.combo?'　連擊 × '+(b.combo+1):'');
     this.cd.markForCheck();await pause(wait*.58);
     this.damage='';
     if(!b.victory){
-      const i=b.intent;
-      this.arena?.strike('enemy',i===1?'guard':i===6?'heal':i===2?'fire':i===4?'storm':i===5?'fist':'sword',wait*.92);
+      const i=b.intent,origin=t.enemy;
+      t.advanceEnemy();
+      if(origin!==t.enemy){
+        this.arena?.setBoard(t.board(undefined,true),true);
+        this.cd.markForCheck();await pause(385);
+      }
+      this.arena?.strike('enemy',!t.inDanger&&i!==6?'guard':i===1?'guard':i===6?'heal':i===2?'fire':i===4?'storm':i===5?'fist':'sword',wait*.92);
       this.cd.markForCheck();await pause(wait*.42);
       this.sound.effect(i===1||i===6?'ui':i===0?'sword':'fist');
-      const reply=b.respond();
-      this.damage=reply.miss?'閃避':reply.hp?'−'+reply.hp:e.intentions[i];
+      this.impact=this.arena?.point(i===6||i===1?t.enemy:t.hero)??{x:30,y:38};
+      const reply=t.counter();
+      this.damage=reply.hp?'−'+reply.hp:reply.miss?'閃避':e.intentions[i];
       this.log=reply.label+(reply.recoil?'　灼傷 −'+reply.recoil:'');
       this.victim='hero';this.cd.markForCheck();await pause(wait*.58);
     }
     this.damage='';this.busy=false;
+    if(!b.victory&&!b.lost)this.preview();
     if(b.victory||b.lost){
       this.arena?.dispose();this.arena=undefined;
       const p=this.player;
@@ -363,6 +493,7 @@ export class Game {
         this.result='經驗 +'+r.experience+'　銀兩 +'+r.silver+(r.points?'　閱歷 +'+r.points:'')+
           (r.medicine?'　金瘡藥 +1':'')+(p.victories%4===0?'　還魂丹 +1':'')+(old<e.level(p)?'　升至 '+e.level(p)+' 級':'');
         this.sound.effect('win');
+        if(this.excursion)this.completeMission(this.excursion);
         if(b.main){
           this.lastChapter=this.goal;
           e.finish(p);
@@ -376,13 +507,15 @@ export class Game {
   lastChapter?:typeof regions[number]['chapters'][number];
   leaveResult(){
     const b=this.battle;
-    this.battle=undefined;this.pane='';
+    this.battle=undefined;this.tactics=undefined;this.pane='';
+    if(b?.victory&&this.excursion){this.finishMission(this.excursion);return;}
+    this.excursion=undefined;
     if(b?.victory&&b.main&&this.lastChapter){
       this.talk(this.lastChapter.after,this.lastChapter.title,()=>{if(this.done)this.rollCredits();else this.map();});
     }else this.map();
   }
   retreat(){
-    this.arena?.dispose();this.arena=undefined;this.battle=undefined;
+    this.arena?.dispose();this.arena=undefined;this.battle=undefined;this.excursion=undefined;this.tactics=undefined;
     this.map();this.persist();
   }
   @HostListener('window:keydown',['$event'])
@@ -405,9 +538,12 @@ export class Game {
         document.querySelectorAll<HTMLButtonElement>('.start-menu button')[this.selected].focus();
       }else if(k==='Enter'&&!(ev.target instanceof HTMLButtonElement))this.pick(this.selected);
     }
+    if(this.page==='battle'&&k==='Backspace'){ev.preventDefault();this.undoStep();}
     if(this.page==='battle'&&/^[1-7]$/.test(k))this.move([...this.player.active,-1,-2,-3][Number(k)-1]??-10);
     if(this.page==='map'){
       if(k==='m')this.open('world');
+      if(k==='n')this.open('local');
+      if(k==='h')this.open('paths');
       if(k==='b')this.open('inventory');
       if(k==='j')this.open('journey');
       if(k==='g')this.follow();

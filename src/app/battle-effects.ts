@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { burn, canvasMap, cord, group, pi, type XYZ } from './battle-geometry';
 import { sealMap } from './battle-court';
+import { Aura } from './battle-aura';
 import type { Gesture } from './battle-fighter';
 
 const colors: Record<Gesture, number> = {
@@ -63,6 +64,7 @@ function arc() {
 
 export class Effects {
   readonly anchor: T.Group;
+  private readonly aura:Aura;
   private readonly blades: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>[] = [];
   private readonly sigil: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
   private readonly halo: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
@@ -77,6 +79,7 @@ export class Effects {
 
   constructor(scene: T.Scene, haze: T.Texture) {
     this.anchor = group(scene);
+    this.aura = new Aura(this.anchor,haze);
     const disk = sealMap(),
       trace = arcMap(),
       slash = arc();
@@ -102,7 +105,7 @@ export class Effects {
     for (let j = 0; j < 6; j++) {
       const path: XYZ[] = [[0, 0, 0]];
       for (let k = 1; k < 13; k++) {
-        path.push([Math.sin(j * 17 + k * 33) * 0.193 + (j - 2.5) * k * 0.072, k * 0.361, 0.38 * Math.cos(j + k * 7)]);
+        path.push([Math.sin(j * 17 + k * 33) * 0.317 + (j - 2.5) * k * 0.097, k * 0.361, 0.38 * Math.cos(j + k * 7)]);
       }
       cord(this.thunder, this.bolt, j % 3 ? 0.012 : 0.035, path, 18);
     }
@@ -144,6 +147,7 @@ export class Effects {
     const tone = new T.Color(colors[kind]);
     const ice = tone.clone().lerp(new T.Color(0xffffff), 0.552);
 
+    this.aura.draw(kind,p,sx,tx,tone,ice);
     this.sigil.material.color.copy(tone);
     this.sigil.material.opacity = cast * (defense ? 0.94 : 0.656);
     this.sigil.rotation.set(-pi / 2, 0, p * 1.612);
@@ -155,13 +159,14 @@ export class Effects {
     this.halo.rotation.set(0, kind === 'heal' ? 0 : 1.015, -p * 1.514);
     this.halo.scale.setScalar(0.552 + ease(0, 0.265) * 0.681);
 
-    this.light.intensity = defense ? cast * 5 : flare * 13 + gather * 3;
-    this.light.position.set(sign * (sx + (x - sx) * distance), 1.552, 0.961);
+    this.light.intensity = defense ? cast * 5 : flare * 8 + gather * 2;
+    this.light.position.set(sx+(x-sx)*distance,1.31,.961);
+    this.anchor.localToWorld(this.light.position);
     this.light.color.copy(tone);
     this.bloom.position.set(sx + (x - sx) * distance, 1.19, 0.23);
-    this.bloom.scale.setScalar((fire ? 2.64 : 1.92) * cast);
+    this.bloom.scale.setScalar((fire ? 2.27 : 1.56) * cast);
     this.bloom.material.color.copy(tone);
-    this.bloom.material.opacity = defense ? 0.46 * cast : gather + flare;
+    this.bloom.material.opacity = defense ? 0.37 * cast : .62*(gather + flare);
     this.impact.position.set(x, 1.346, 0.452);
     this.impact.scale.set(4.757 * flare, 0.621 * flare, 1);
     this.impact.material.color.copy(ice);

@@ -2,7 +2,10 @@ import * as T from 'three';
 import { Court, hazeMap } from './battle-court';
 import { Effects } from './battle-effects';
 import { Fighter, type Costume, type Gesture } from './battle-fighter';
-import { disposeScene, mesh, pi } from './battle-geometry';
+import { disposeScene, mesh, pi, group, box, paint, batch, v } from './battle-geometry';
+import { BoardView, centers, WIDTH, type Board, type Side } from './tactical-board';
+
+export type {Board} from './tactical-board';
 
 interface ArenaConfig extends Costume {
   chapter?: number;
@@ -10,102 +13,170 @@ interface ArenaConfig extends Costume {
   boss: boolean;
   quality: number;
 }
-type Side = 'hero' | 'enemy';
-const defensive = (kind: Gesture) => kind === 'guard' || kind === 'heal';
+const defensive = (kind:Gesture)=>kind==='guard'||kind==='heal';
+
+function stoneBollard() {
+  const post=new T.Group();
+  const basalt=paint(0x283438), granite=paint(0x696c64), brass=paint(0xc29a58);
+  const iron=paint(0x15262a);
+  box(post,basalt,0,.065,0,1.28,.13,1.28);
+  box(post,granite,0,.19,0,1.16,.15,1.16);
+  box(post,brass,0,.273,0,1.11,.026,1.11);
+  for(let s=0;s<4;s++){
+    const piece=group(post);
+    piece.rotation.y=s*pi/2;
+    box(piece,granite,0,.482,.444,.941,.409,.092);
+    box(piece,iron,0,.482,.499,.695,.282,.024);
+    for(const sign of [-1,1]){
+      const strut=box(piece,brass,.16*sign,.48,.515,.043,.196,.024);
+      strut.rotation.z=.62*sign;
+    }
+  }
+  box(post,brass,0,.696,0,1.069,.026,1.069);
+  box(post,basalt,0,.75,0,1.142,.104,1.142);
+  box(post,granite,0,.831,0,.951,.068,.951);
+  const diamond=box(post,brass,0,.876,0,.485,.032,.485);
+  diamond.rotation.y=pi/4;
+  const inner=box(post,basalt,0,.902,0,.376,.026,.376);
+  inner.rotation.y=pi/4;
+  for(const s of [-1,1])box(post,brass,0,.923,0,.34,.018,.048).rotation.y=(pi/4)*s;
+  batch(post);
+  return post;
+}
 
 class Stage {
   private readonly scene = new T.Scene();
-  private readonly camera = new T.PerspectiveCamera(36, 1, 0.1, 50);
   private readonly court: Court;
   private readonly effects: Effects;
-  private readonly players: Fighter[] = [];
-  private readonly shadows: T.Mesh[] = [];
-  private readonly haze = hazeMap();
+  private readonly players: Fighter[]=[];
+  private readonly shadows:T.Mesh[]=[];
+  private readonly haze=hazeMap();
+  private readonly floor:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>;
+  private readonly posts:T.Group[]=[];
+  private readonly shade:T.MeshBasicMaterial;
+  private readonly footLights:T.Mesh[]=[];
 
-  constructor(
-    private renderer: T.WebGLRenderer,
-    config: ArenaConfig,
-  ) {
-    const scene = this.scene;
-    const climate = config.region % 4;
-    const mist = [0x8ab9bb, 0x98b6a8, 0xbacadb, 0xdaad89][climate];
-    scene.fog = new T.Fog(mist, 8.3, 21);
-    scene.add(new T.HemisphereLight(climate === 3 ? 0xffe2bd : 0xe7f4ff, 0x988171, 1.224));
-    const key = new T.DirectionalLight(0xffecd2, 2.075);
-    key.position.set(-3, 6, 4);
-    const rim = new T.DirectionalLight(climate === 2 ? 0xcfeeff : 0xffd8a0, 3.568);
-    rim.position.set(3, 4, -6);
-    const fill = new T.DirectionalLight(0x9cdfff, 0.65);
-    fill.position.set(2, 1, 1);
-    scene.add(key, rim, fill);
-    this.court = new Court(scene, config.region, this.haze);
-    const foeIndex = config.chapter ?? config.region * 8;
-    const foe = { face: (foeIndex + 2) % 3, hair: config.boss ? 0 : (foeIndex + 2) % 3, gear: (foeIndex + 1) % 3, robe: 2 };
-    this.players = [new Fighter(scene, config, false, false), new Fighter(scene, foe, true, config.boss, foeIndex)];
-    const shadow = new T.MeshBasicMaterial({
-      map: this.haze,
-      color: 0x06060c,
-      transparent: true,
-      opacity: 0.958,
-      depthWrite: false,
-    });
-    for (const player of this.players) {
-      const shade = mesh(scene, new T.PlaneGeometry(3.1, 1.915), shadow);
-      shade.rotation.x = -pi / 2;
-      this.shadows.push(shade);
-      for (const side of [-1, 1]) {
-        const contact = mesh(player.root, new T.PlaneGeometry(0.835, 0.625), shadow, 0.58 * side, 0.007, 0.13 * side);
-        contact.rotation.x = -pi / 2;
-      }
+  private readonly focusRings:T.Mesh[]=[];
+  private readonly floorGlow:T.MeshBasicMaterial;
+  private readonly key:T.DirectionalLight;
+  private readonly rim:T.DirectionalLight;
+  private readonly fill:T.DirectionalLight;
+
+  constructor(private renderer:T.WebGLRenderer, config:ArenaConfig, private view:BoardView) {
+    const scene=this.scene;
+    // Cool shaded scrim separates the playing surface from each region's illustrated horizon.
+    const backdrop=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+      transparent:true, depthWrite:false, depthTest:false,
+      vertexShader:'varying vec2 uv0; void main(){uv0=uv; gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader:`varying vec2 uv0;
+        void main(){
+          float edge=smoothstep(.27,.72,length(uv0-.5));
+          float haze=1.-smoothstep(.0,.66,uv0.y);
+          gl_FragColor=vec4(mix(vec3(.05,.13,.14),vec3(.016,.053,.07),edge),.16+.29*edge+.32*haze);
+        }`
+    }));
+    backdrop.frustumCulled=false;
+    backdrop.renderOrder=-12;
+    scene.add(backdrop);
+    const climate=config.region%4;
+    const mist=[0x8ab9bb,0x98b6a8,0xbacadb,0xdaad89][climate];
+    scene.fog=new T.Fog(mist,35.8,52);
+    scene.add(new T.HemisphereLight(climate===3?0xffe2bd:0xe7f4ff,0x988171,1.22));
+    this.key=new T.DirectionalLight(0xffedd5,2.1);
+    this.rim=new T.DirectionalLight(climate===2?0xcfeeff:0xffd8a0,3.36);
+    this.fill=new T.DirectionalLight(0x9cdfff,.67);
+    scene.add(this.key,this.rim,this.fill);
+    this.court=new Court(scene,config.region,this.haze);
+    const floor=new T.MeshBasicMaterial({map:view.texture,transparent:true,depthWrite:false});
+    this.floor=new T.Mesh(new T.PlaneGeometry(WIDTH,WIDTH),floor);
+    this.floor.rotation.x=-pi/2;
+    this.floor.position.y=.018;
+    this.floor.renderOrder=-3;
+    scene.add(this.floor);
+
+    const foeIndex=config.chapter??config.region*8;
+    const foe={face:(foeIndex+2)%3,hair:config.boss?0:(foeIndex+2)%3,gear:(foeIndex+1)%3,robe:2};
+    this.players=[new Fighter(scene,config,false,false),new Fighter(scene,foe,true,config.boss,foeIndex)];
+    this.shade=new T.MeshBasicMaterial({map:this.haze,color:0x051018,transparent:true,opacity:.89,depthWrite:false});
+    this.floorGlow=new T.MeshBasicMaterial({map:this.haze,color:0xff8335,transparent:true,opacity:.33,depthWrite:false,blending:T.AdditiveBlending});
+    for(let j=0;j<4;j++) {
+      const light=mesh(scene,new T.PlaneGeometry(5.45,4.5),this.floorGlow);
+      light.position.set((j%2?1:-1)*5.21,.029,(j<2?1:-1)*5.2);
+      light.rotation.x=-pi/2;light.renderOrder=-2;
     }
-    this.effects = new Effects(scene, this.haze);
+    for(const [i,player] of this.players.entries()){
+      const shadow=mesh(scene,new T.PlaneGeometry(2.91,1.635),this.shade);
+      shadow.rotation.x=-pi/2;shadow.renderOrder=-1;
+      this.shadows.push(shadow);
+      for(const s of [-1,1]){
+        const contact=mesh(player.root,new T.PlaneGeometry(.76,.642),this.shade,.475*s,.036,.103*s);
+        contact.rotation.x=-pi/2;
+      }
+      const aura=new T.MeshBasicMaterial({map:this.haze,color:i?0xe75632:0x47f6d0,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending});
+      const light=mesh(scene,new T.PlaneGeometry(2.16,2.16),aura);
+      light.rotation.x=-pi/2;
+      this.footLights.push(light);
+      const disc=mesh(scene,new T.RingGeometry(.714,.753,56),new T.MeshBasicMaterial({color:i?0xff8361:0x9cffe6,transparent:true,depthWrite:false,opacity:.87}));
+      disc.rotation.x=-pi/2;
+      this.focusRings.push(disc);
+    }
+    this.effects=new Effects(scene,this.haze);
   }
 
-  resize(w: number, h: number, quality: number) {
-    const ratio = Math.min(window.devicePixelRatio || 1, quality / h, (quality * 16) / 9 / w);
-    this.renderer.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
-    this.camera.aspect = w / h;
-    const halfWidth = T.MathUtils.clamp(this.camera.aspect * 1.13, 1.656, 2.217) + 1.507;
-    const fovScale = Math.max(1, halfWidth / (2.336 * this.camera.aspect));
-    this.camera.fov = (360 / pi) * Math.atan(Math.tan(pi / 10) * fovScale);
-    this.camera.updateProjectionMatrix();
-  }
-
-  render(t: number, side: Side, kind: Gesture, p: number) {
-    const sign = side === 'hero' ? 1 : -1;
-    const ease = (a: number, b: number) => T.MathUtils.smoothstep(p, a, b);
-    const close = kind === 'sword' || kind === 'fist';
-    const dash = ease(0.18, 0.452) * (1 - ease(0.617, 0.974));
-    const hit = defensive(kind) ? 0 : ease(0.405, 0.497) * (1 - ease(0.541, 0.876));
-    const pull = ease(0, 0.181) * (1 - ease(0.187, 0.39));
-    const cam = this.camera;
-    const distance = T.MathUtils.clamp(cam.aspect * 1.13, 1.656, 2.217);
-    const depth = 7.805;
-    const lunge = close ? (distance * 2 - (kind === 'fist' ? 1.224 : 1.865)) * dash : 0.17 * dash;
-    const sx = -distance + lunge - 0.17 * pull,
-      tx = distance + hit * 0.226;
-    const shake = hit * (kind === 'storm' ? 0.079 : 0.047);
-    cam.position.set(
-      0.237 * Math.sin(t * 0.304) + shake * Math.sin(t * 69) - sign * 0.644 * dash,
-      2.643 + 0.041 * Math.sin(t * 0.471) + shake * Math.cos(t * 85) - 0.37 * dash,
-      depth - 0.594 * dash,
-    );
-    cam.lookAt(sign * (0.406 * dash - 0.143 * pull), 1.17, 0);
-    this.court.animate(t);
-    this.players.forEach((player, i) => {
-      const current = i === (side === 'hero' ? 0 : 1);
-      const x = sign * (current ? sx : tx);
-      const jump = (close && current ? dash * 0.26 : 0) + (current ? 0 : hit * 0.098);
-      player.root.position.set(x, jump, current && close ? dash * 0.219 : 0);
-      player.pose(t + i * 1.624, kind, current ? p : 0, current ? 0 : hit);
-      this.shadows[i].position.set(x - 0.104, 0.004, 0.138);
-      this.shadows[i].scale.setScalar(1 - jump * 0.381);
+  update(){
+    const blocked=this.view.board.blocked;
+    while(this.posts.length<blocked.length){
+      const post=this.posts.length?this.posts[0].clone():stoneBollard();
+      this.scene.add(post);this.posts.push(post);
+    }
+    this.posts.forEach((post,i)=>{
+      post.visible=i<blocked.length;
+      if(post.visible)post.position.copy(centers[blocked[i]]);
     });
-    this.effects.draw(sign, kind, p, sx, tx);
-    this.renderer.render(this.scene, cam);
   }
-
-  dispose() {
+  resize(w:number,h:number){
+    this.renderer.setSize(w,h,false);
+  }
+  render(t:number,side:Side,kind:Gesture,p:number) {
+    const view=this.view,cam=view.camera;
+    const frontAngle=Math.atan2(cam.position.x,cam.position.z);
+    this.key.position.set(-3,6,4).applyAxisAngle(T.Object3D.DEFAULT_UP,frontAngle);
+    this.rim.position.set(3,4,-6).applyAxisAngle(T.Object3D.DEFAULT_UP,frontAngle);
+    this.fill.position.set(2,1,2).applyAxisAngle(T.Object3D.DEFAULT_UP,frontAngle);
+    this.court.animate(t,cam,view.zoom);
+    this.floor.material.opacity=1-view.zoom*.95;
+    const sign=side==='hero'?1:-1;
+    this.players.forEach((player,i)=>{
+      const current=i===(side==='hero'?0:1);
+      const where=view.positions[i];
+      player.root.position.copy(where);
+      if(view.moving[i]){
+        player.root.rotation.y=view.walkingAngles[i];
+        player.root.scale.x=player.size;
+        player.walk(t,true);
+      }else{
+        player.root.rotation.y=view.angle+(view.mirror===1?0:pi);
+        player.root.scale.x=player.size*view.mirror*(i?-1:1);
+        player.pose(t+i*1.624,kind,current?p:0,current?0:view.hit);
+      }
+      this.shadows[i].position.set(where.x-.091,.031,where.z+.099);
+      this.shadows[i].scale.setScalar(1-where.y*.35);
+      this.shadows[i].rotation.z=player.root.rotation.y;
+      this.footLights[i].position.set(where.x,.03,where.z);
+      this.footLights[i].scale.setScalar(1+.12*Math.sin(4*t+i*pi));
+      this.footLights[i].visible=p>=1;
+      this.focusRings[i].visible=p>=1;
+      this.focusRings[i].position.set(where.x,.041,where.z);
+    });
+    const root=this.effects.anchor;
+    root.position.copy(view.pieces[side==='hero'?0:1]);
+    root.rotation.y=view.angle;
+    root.scale.z=view.mirror;
+    this.effects.draw(sign,kind,p,view.near,view.far);
+    this.posts.forEach((post,i)=>post.visible=i<view.board.blocked.length&&view.zoom<.56);
+    this.renderer.render(this.scene,cam);
+  }
+  dispose(){
     disposeScene(this.scene);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -113,125 +184,98 @@ class Stage {
 }
 
 export class Arena {
-  private readonly canvas = document.createElement('canvas');
-  private readonly observer: ResizeObserver;
-  private readonly stage: Stage | PaperStage;
-  private animation = 0;
-  private start = -Infinity;
-  private durationMs = 850;
-  private current: Side = 'hero';
-  private kind: Gesture = 'sword';
-
-  constructor(host: HTMLElement, config: ArenaConfig) {
-    const canvas = this.canvas;
-    canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none';
-    const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
-    this.stage = context
-      ? new Stage(new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true }), config)
-      : new PaperStage(canvas, config);
+  private readonly canvas=document.createElement('canvas');
+  private readonly observer:ResizeObserver;
+  private readonly stage:Stage|PaperStage;
+  private readonly view=new BoardView();
+  private readonly listeners=new AbortController();
+  private animation=0;
+  private start=-Infinity;
+  private durationMs=850;
+  private current:Side='hero';
+  private kind:Gesture='sword';
+  private pending=true;
+  private active=false;
+  constructor(host:HTMLElement, config:ArenaConfig, click?:(tile:number)=>void) {
+    const canvas=this.canvas;
+    canvas.setAttribute('aria-label','戰棋演武場');
+    canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:auto;touch-action:manipulation';
+    const context=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'high-performance'});
+    this.stage=context?new Stage(new T.WebGLRenderer({canvas,context,alpha:true,antialias:true}),config,this.view):new PaperStage(canvas,config,this.view);
     host.append(canvas);
-    let last = -Infinity;
-    const render = (now: number) => {
-      const phase = Math.min(1, Math.max(0, (now - this.start) / this.durationMs));
-      if (phase < 1 || now - last >= 1000 / 30 - 1) {
-        this.stage.render(now / 1000, this.current, this.kind, phase);
-        last = now;
-      }
-      this.animation = requestAnimationFrame(render);
+    const at=(event:MouseEvent)=>{
+      const bounds=canvas.getBoundingClientRect();
+      return this.view.pick((event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height);
     };
-    const resize = () => this.stage.resize(Math.max(host.clientWidth, 1), Math.max(host.clientHeight, 1), config.quality);
-    this.observer = new ResizeObserver(resize);
+    const signal=this.listeners.signal;
+    canvas.addEventListener('pointermove',event=>{
+      if(this.active||event.pointerType==='touch')return;
+      const tile=at(event);
+      canvas.style.cursor=tile>=0&&this.view.board.reachable.includes(tile)?'pointer':tile>=0?'crosshair':'default';
+      this.view.highlight(tile);
+      this.pending=true;
+    },{signal});
+    canvas.addEventListener('pointerleave',()=>{this.view.highlight(-1);this.pending=true;},{signal});
+    canvas.addEventListener('click',event=>{
+      if(this.active)return;
+      const tile=at(event);
+      if(tile>=0)click?.(tile);
+    },{signal});
+    let last=-Infinity;
+    const render=(now:number)=>{
+      const phase=Math.min(1,Math.max(0,(now-this.start)/this.durationMs));
+      const animate=phase<1||this.active||this.view.walking;
+      if(!document.hidden&&(this.pending||animate||now-last>=1000/24-1)){
+        this.view.view(now/1000,this.current,this.kind,phase);
+        this.stage.render(now/1000,this.current,this.kind,phase);
+        this.active=phase<1;
+        this.pending=false;
+        last=now;
+      }
+      this.animation=requestAnimationFrame(render);
+    };
+    const resize=()=>{
+      const w=Math.max(host.clientWidth,1),h=Math.max(host.clientHeight,1);
+      const ratio=Math.min(devicePixelRatio||1,config.quality/h,(config.quality*16)/9/w);
+      const width=Math.max(1,Math.round(w*ratio)),height=Math.max(1,Math.round(h*ratio));
+      this.view.resize(width,height);
+      this.stage.resize(width,height);
+      this.pending=true;
+    };
+    this.observer=new ResizeObserver(resize);
     this.observer.observe(host);
     resize();
-    this.animation = requestAnimationFrame(render);
+    this.animation=requestAnimationFrame(render);
   }
-
-  strike(side: Side, kind: Gesture, durationMs = 850) {
-    this.current = side;
-    this.kind = kind;
-    this.durationMs = Math.max(1, durationMs);
-    this.start = performance.now();
+  setBoard(board:Board,animate=false) {
+    this.view.setBoard(board,animate);
+    this.stage.update();
+    this.pending=true;
   }
-
-  dispose() {
+  point(tile:number){return this.view.point(tile);}
+  strike(side:Side,kind:Gesture,durationMs=850){
+    this.current=side;this.kind=kind;this.active=true;
+    this.durationMs=Math.max(1,durationMs);
+    this.start=performance.now();
+    this.view.highlight(-1);
+  }
+  dispose(){
     cancelAnimationFrame(this.animation);
+    this.listeners.abort();
     this.observer.disconnect();
     this.stage.dispose();
     this.canvas.remove();
   }
 }
 
-// Layered ink silhouettes keep combat readable on devices without WebGL 2.
+// Canvas fallback uses the same camera, picking and tile painter as WebGL.
 class PaperStage {
-  private ctx: CanvasRenderingContext2D;
-  private terrace = document.createElement('canvas');
-
-  constructor(
-    private canvas: HTMLCanvasElement,
-    private config: ArenaConfig,
-  ) {
-    this.ctx = canvas.getContext('2d')!;
+  private readonly ctx:CanvasRenderingContext2D;
+  constructor(private canvas:HTMLCanvasElement,private config:ArenaConfig,private view:BoardView){
+    this.ctx=canvas.getContext('2d')!;
   }
-  resize(w: number, h: number, quality: number) {
-    const ratio = Math.min(window.devicePixelRatio || 1, quality / h, (quality * 16) / 9 / w);
-    const width = (this.terrace.width = this.canvas.width = Math.round(w * ratio));
-    const height = (this.terrace.height = this.canvas.height = Math.round(h * ratio));
-    const c = this.terrace.getContext('2d')!;
-    const r = Math.min(width / 92, height / 60);
-    c.translate(width / 2, height / 2);
-    c.scale(r, r);
-    const water = c.createLinearGradient(0, -7, 0, 28);
-    water.addColorStop(0, 'rgba(6,17,22,0)');
-    water.addColorStop(0.3, '#14293191');
-    water.addColorStop(0.32, '#58616a');
-    water.addColorStop(1, '#0c1c21');
-    c.fillStyle = water;
-    c.fillRect(-width / r, -7, (width * 2) / r, height / r);
-    c.fillStyle = '#162331';
-    c.fillRect(-width / r, -1, (width * 2) / r, 0.29);
-    c.fillRect(-width / r, 1.48, (width * 2) / r, 0.51);
-    for (let i = -20; i <= 20; i++) {
-      c.fillStyle = '#172332';
-      c.fillRect(i * 9 - 0.42, -1.72, 0.84, 4.07);
-      c.fillStyle = '#dfa853';
-      c.fillRect(i * 9 - 0.5, -1.61, 1, 0.22);
-      c.fillStyle = '#172332';
-      for (let j = 1; j <= 5; j++) c.fillRect(i * 9 + j * 1.5, -0.964, 0.2, 2.71);
-      if (Math.abs(i) === 4) {
-        c.fillRect(i * 9 - 0.31, -16, 0.62, 15);
-        c.fillRect(i * 9 - 3, -15.68, 6, 0.44);
-        for (const dx of [-2, 2]) {
-          c.fillStyle = '#172332';
-          c.fillRect(i * 9 + dx, -15.54, 0.12, 1.63);
-          c.fillStyle = '#ff9349';
-          c.shadowBlur = 25;
-          c.shadowColor = '#ffa244';
-          c.beginPath();
-          c.ellipse(i * 9 + dx, -12.02, 1.24, 2.1, 0, 0, pi * 2);
-          c.fill();
-          c.shadowBlur = 0;
-          c.fillStyle = '#182730';
-        }
-      }
-    }
-    c.translate(0, 13);
-    c.scale(1, 0.237);
-    c.lineWidth = 0.217;
-    c.strokeStyle = '#f4c98a';
-    for (const radius of [14, 15, 17, 25, 28, 40, 41]) {
-      c.beginPath();
-      c.arc(0, 0, radius, 0, pi * 2);
-      c.stroke();
-    }
-    for (let i = 0; i < 96; i++) {
-      c.fillStyle = '#ffdc9e';
-      c.fillRect(25.5, 0, i % 3 ? 1 : 2, 0.34);
-      if (i % 12 === 0) c.stroke(new Path2D('M14 0L21 -1.4L26 0L21 1.4Z'));
-      c.rotate(pi / 48);
-    }
-  }
-
+  update(){}
+  resize(w:number,h:number){this.canvas.width=w;this.canvas.height=h;}
   private fighter(hero: boolean, t: number, action: number, kind: Gesture) {
     const c = this.ctx;
     const black = '#101620',
@@ -324,28 +368,41 @@ class PaperStage {
     }
   }
 
-  render(t: number, side: Side, kind: Gesture, p: number) {
-    const { width: w, height: h } = this.canvas,
-      c = this.ctx;
-    const r = Math.min(w / 92, h / 60);
-    c.clearRect(0, 0, w, h);
-    c.drawImage(this.terrace, 0, 0);
+
+  render(t:number,side:Side,kind:Gesture,p:number) {
+    const c=this.ctx,view=this.view;
+    c.clearRect(0,0,this.canvas.width,this.canvas.height);
+    const project=(x:number,z:number)=>view.project(v(x,0,z));
+    const a=project(-WIDTH/2,-WIDTH/2),b=project(WIDTH/2,-WIDTH/2),d=project(-WIDTH/2,WIDTH/2);
     c.save();
-    c.translate(w / 2, h / 2);
-    c.scale(r, r);
-    const motion = Math.sin(pi * p) ** 3;
-    for (const sign of [1, -1]) {
-      const active = sign === (side === 'hero' ? 1 : -1);
-      c.save();
-      c.scale(sign, 1);
-      c.translate(-23 + (!defensive(kind) && active ? motion * 27 : 0), 13);
-      c.scale(1, sign === -1 && this.config.boss ? 1.1 : 1);
-      this.fighter(sign === 1, t + sign, active ? motion : 0, kind);
-      c.restore();
+    c.setTransform((b.x-a.x)/700,(b.y-a.y)/700,(d.x-a.x)/700,(d.y-a.y)/700,a.x,a.y);
+    c.fillStyle='#14292c';c.fillRect(-29,-29,758,758);
+    c.lineWidth=3;c.strokeStyle='#bfa578';c.strokeRect(-19,-19,738,738);
+    c.fillStyle='#334145';c.fillRect(0,0,700,700);
+    c.save();c.translate(350,350);
+    for(const radius of [97,110,162,224,232]){
+      c.beginPath();c.arc(0,0,radius,0,2*pi);c.lineWidth=1;c.stroke();
     }
     c.restore();
+    c.drawImage(view.texture.image,0,0,700,700);
+    for(const tile of view.board.blocked) {
+      const x=(tile%7)*100,y=(tile/7|0)*100;
+      c.fillStyle='#0b1b25';c.fillRect(x+12,y+12,76,76);
+      c.strokeStyle='#c9b68f';c.lineWidth=5;
+      c.stroke(new Path2D('M'+(x+30)+' '+(y+30)+'l40 40m0 -40l-40 40'));
+    }
+    c.restore();
+    const motion=Math.sin(pi*p)**3;
+    const body=view.positions.map(pos=>view.project(pos));
+    for(const i of body[0].y<body[1].y?[0,1]:[1,0]){
+      const active=i===(side==='hero'?0:1);
+      c.save();
+      c.translate(body[i].x,body[i].y);
+      const scale=view.unit*.083;
+      c.scale(scale*(i?-1:1)*view.mirror,scale*(i&&this.config.boss?1.1:1));
+      this.fighter(i===0,t+i,active?motion:0,kind);
+      c.restore();
+    }
   }
-  dispose() {
-    this.terrace.width = this.canvas.width = 0;
-  }
+  dispose(){this.canvas.width=0;this.view.texture.dispose();}
 }

@@ -19,7 +19,7 @@
   </div>
   <footer class="title-foot">
     <button class="guide" (click)="open('guide')"><i-g name="BookOpenText"/>江湖指南</button>
-    <div class="tools"><span>Ver. 1.0</span><button (click)="toggleSound()" [attr.aria-label]="prefs.sound?'靜音':'開啟聲音'"><i-g [name]="prefs.sound?'Volume2':'VolumeX'"/></button><button (click)="screen()" aria-label="切換全螢幕"><i-g [name]="fullscreen?'Minimize':'Maximize'"/></button></div>
+    <div class="tools"><span>Ver. 2.0</span><button (click)="toggleSound()" [attr.aria-label]="prefs.sound?'靜音':'開啟聲音'"><i-g [name]="prefs.sound?'Volume2':'VolumeX'"/></button><button (click)="screen()" aria-label="切換全螢幕"><i-g [name]="fullscreen?'Minimize':'Maximize'"/></button></div>
   </footer>
 }
 @case('create'){
@@ -71,28 +71,17 @@
   </div>
 }
 @case('map'){
-  <div class="scenic map" [style.background-image]="background"></div>
+  @for(id of [fieldId];track id){
+  <game-field [player]="p" [paused]="!!pane" [quality]="prefs.quality" [main]="localGoal?goal.site:-1"
+    [side]="side(sideSite)?sideSite:-1" [errands]="errands" (meet)="meet($event)" (loaded)="loaded()"
+    (save)="persist()" (message)="notify($event)" (travel)="travel($event)" (local)="open('local')"/>
+  }
   <div class="hud">
     <button class="avatar" (click)="open('status')">
       <div><game-portrait [face]="p.face" [hair]="p.hair" [robe]="p.robe" [gear]="p.gear" [eyes]="p.eyes" [nose]="p.nose" [jaw]="p.jaw"/></div>
       <span><strong>{{p.name}}</strong>　<em>Lv. {{e.level(p)}}</em><small><i-g name="Coins"/>{{p.silver}}　<i-g name="Gift"/>{{count}} / 3</small></span>
     </button>
     <h2>{{region.name}}</h2>
-    <button class="mini" (click)="open('world')" aria-label="開啟天下輿圖">
-      <svg viewBox="0 0 100 100" aria-hidden="true">
-      <path d="M19 62L36 35L62 33L83 62L62 75L44 56Z M36 35L44 56L62 33" stroke="#fff8d9" fill="none" stroke-width="1.3" stroke-dasharray="3"/>
-      @for(pos of spots;track $index;let i=$index){<circle [attr.cx]="pos[0]" [attr.cy]="pos[1]" [attr.r]="i===p.site?5:3" [attr.fill]="i===p.site?'#ffbc52':'white'"/>}
-      </svg><span>北</span>
-    </button>
-  </div>
-  <div class="points">
-    @for(place of region.sites;track $index;let i=$index){
-    @let main=localGoal&&goal.site===i;
-    <button class="spot" [class.main-spot]="main" [class.here]="p.site===i" [style.left.%]="spots[i][0]" [style.top.%]="spots[i][1]" (click)="visit(i)">
-      <div class="marker"><i-g [name]="main?'Sword':side(i)?'MessageCircle':chest(i)?'Gift':'Castle'"/></div>
-      <div class="caption">{{place}}@if(chest(i)&&main){<i-g name="Gift"/>}</div>
-      @if(main){<small>主 線</small>}@else if(side(i)){<small>支 線</small>}
-    </button>}
   </div>
   <footer class="map-foot">
     <button class="quest" (click)="follow()"><i-g name="ScrollText"/>
@@ -111,7 +100,7 @@
     <game-portrait class="speaker" [npc]="line[0]" [face]="p.face" [hair]="p.hair" [robe]="p.robe" [gear]="p.gear" [eyes]="p.eyes" [nose]="p.nose" [jaw]="p.jaw"/>
   }
   @if(choosing){
-    <div class="choice">@for(option of region.side.choices;track $index){<button (click)="choose($index)">{{option.label}}</button>}</div>
+    <div class="choice">@for(option of currentChoices;track $index){<button (click)="choose($index)">{{option.label}}</button>}</div>
   }
   <button class="dialog" (click)="next()">
     <span class="by">{{speaker}}</span>
@@ -124,13 +113,14 @@
   <div class="scenic stage" #stage [style.background-image]="background"></div>
   <header class="duel">
     <div class="bars">
+      <div class="portrait-medal"><game-portrait [face]="p.face" [hair]="p.hair" [robe]="p.robe" [gear]="p.gear" [eyes]="p.eyes" [nose]="p.nose" [jaw]="p.jaw"/></div>
       <h3>{{p.name}} <small>Lv. {{e.level(p)}}</small></h3>
       <div class="meter hp"><i [style.width.%]="100*b.hp/e.health(p)"></i><span>氣血　{{b.hp}} / {{e.health(p)}}</span></div>
       <div class="meter mp"><i [style.width.%]="100*b.mp/e.qi(p)"></i><span>內力　{{b.mp}} / {{e.qi(p)}}</span></div>
       @if(b.poison){<small>中毒 · 守勢可解</small>}
     </div>
     <div class="turn"><b>第 {{b.turn}} 回合</b>
-      <button [disabled]="busy||!ready" (click)="open('abandon')">撤退</button>
+      <div class="battle-links"><button [disabled]="busy||!ready" (click)="open('tactical')">規則</button><button [disabled]="busy||!ready" (click)="open('abandon')">撤退</button></div>
     </div>
     <div class="bars enemy">
       <h3>{{b.name}} <small>{{b.boss?'首領':'弱 '+(b.weak?'拳掌':'劍招')}}</small></h3>
@@ -139,13 +129,21 @@
       @if(b.trait>=0){<small [title]="e.traitHelp[b.trait]">{{e.traits[b.trait]}}</small>}
     </div>
   </header>
-  @if(damage){<b class="damage" [class.left]="victim==='hero'">{{damage}}</b>}
+  @if(damage){<b class="damage" [style.left.%]="impact.x" [style.top.%]="impact.y" [class.left]="victim==='hero'">{{damage}}</b>}
+  @if(tactics;as t){
+    <aside class="movement" [class.in-motion]="busy">
+      <span class="steps"><i-g name="Wind"/> 移動 {{t.remaining}} / {{t.stride}}</span>
+      <span class="dist">相距 {{t.proximity}} 格</span>
+      <button [disabled]="busy||!t.spent" (click)="undoStep()"><i-g name="RotateCcw"/>復位</button>
+    </aside>
+    <div class="tint-key" [class.in-motion]="busy"><span>移動</span><span>威脅</span><span>掩護</span></div>
+  }
   <div class="commands">
     <p>{{log}}</p>
-    <nav>@for(id of p.active.concat([-1,-2,-3]);track id;let i=$index){
-    <button (click)="move(id)" [disabled]="busy||!ready||!b.can(id)" [title]="id>=0?e.bonus(id):action(id)">
+    <nav [class.short]="p.active.length<4">@for(id of p.active.concat([-1,-2,-3]);track id;let i=$index){
+    <button (click)="move(id)" (mouseenter)="preview(id)" (mouseleave)="preview()" (focus)="preview(id)" (blur)="preview()" [disabled]="busy||!ready||!!pane||!b.can(id)" [title]="id>=0?e.bonus(id):action(id)">
       <kbd>{{i+1}}</kbd><i-g [name]="icon(id)"/><span>{{action(id)}}</span>
-      <small>{{id===-1?'回氣 · 反擊':id===-2?'補血 × '+p.pills:id===-3?'補氣 × '+p.elixirs:e.cost(id)?'內力 '+e.cost(id):e.bonus(id)}}</small>
+      <small>{{id===-1?'待機 · 回氣':id===-2?'補血 × '+p.pills:id===-3?'補氣 × '+p.elixirs:reach(id)+' 格 · '+(e.cost(id)?'耗氣 '+e.cost(id):id?'破防':'回氣')}}</small>
     </button>}</nav>
   </div>}
 }
@@ -169,7 +167,7 @@
   @switch(pane){
   @case('settings'){
     <div class="control"><label>音量</label><mat-slider min="0" max="100"><input matSliderThumb aria-label="音量" [(ngModel)]="prefs.sound" (ngModelChange)="apply()"></mat-slider><em>{{prefs.sound}}</em></div>
-    <div class="control"><label>戰鬥畫質</label><div class="options">
+    <div class="control"><label>場景畫質</label><div class="options">
       @for(q of [720,1080];track q){<button [class.selected]="prefs.quality===q" (click)="prefs.quality=q;apply()">{{q===720?'1280 × 720':'1920 × 1080'}}</button>}
     </div></div>
     <div class="control"><label>文字速度</label><div class="options">
@@ -186,7 +184,9 @@
   }
   @case('guide'){
     <article>
-    <h3>行走江湖</h3><p>點選地圖上的地點前往。金劍指向主線，寶箱藏著兵器、護甲和丹藥。每地有一段支線，你的選擇將決定結局。</p>
+    <h3>行走江湖</h3><p>用 WASD、方向鍵、點選地面或拖曳移動。Shift 疾行，Q、R 旋轉，滾輪縮放。靠近居民或寶箱後按 E，直接點人物或寶箱也能自動走近互動。</p>
+    <h3>四海為家</h3><p>按 N 開城鎮地圖、G 追蹤主線、H 選擇奇遇、M 開天下輿圖。每個地區都能自由前往，也能從城鎮南北兩端出城。四處遊歷時可交錯進行三段奇遇，決定居民的去向。</p>
+    <h3>戰棋走位</h3><p>點藍格移動，紅色是敵方威脅範圍。出招前可復位，出招後輪到對方。在掩體格可減輕遠攻，貼身掌法有額外威力。可走出重擊預告區迴避攻擊。</p>
     <h3>武學修行</h3><p>交替劍掌可疊加連擊。敵人架招時用掌破防，重擊時用守勢減傷、回氣，下一招威力提高。每區第二回都能領悟新招，人物與武學最高皆為 99 級。</p>
     <h3>長篇歷練</h3><p>第二回起，每回需 72 閱歷。接委託可得 1 至 2 點，完成護鏢或支線得 3 點，經脈修行每兩局得 1 點。精簡旅程可直接挑戰主線。</p>
     <h3>操作與存檔</h3><p>地圖按 G 追蹤主線、M 開輿圖、B 開行囊。數字鍵可選地點或出招，空白鍵推進對話，Esc 返回。探索和結算時會自動儲存，離開戰鬥後可在存檔頁匯出備份。</p>
@@ -219,7 +219,11 @@
       <button class="task primary" [disabled]="!meets" (click)="mainQuest()"><i-g name="Sword"/><span>主線 · {{goal.title}}<small>{{meets?'迎戰 '+goal.enemy:'閱歷 '+p.renown+' / '+e.need(p)+'　請先完成委託或練功'}}</small></span></button>
     }
     @if(side(p.site)){<button class="task" (click)="sideQuest()"><i-g name="MessageCircle"/><span>支線 · {{region.side.title}}<small>此行的選擇將改變結局</small></span></button>}
-    @if(chest(p.site)){<button class="task" (click)="take()"><i-g name="Gift"/>開啟寶箱</button>}
+    @for(path of paths;track $index;let i=$index){
+      @if(atSite(i)){<button class="task branch" (click)="mission(i)"><i-g name="Feather"/><span>奇遇 · {{path.title}}<small>{{nextMission(i)?.title}}</small></span></button>}
+    }
+    <button class="task chat" (click)="chat()"><i-g name="MessageCircle"/>與{{resident(p.region,p.site).name}}閒聊</button>
+    @if(chest(p.site)){<button class="task" (click)="visit(p.site,true)"><i-g name="Gift"/>走往寶箱</button>}
     <button class="task" (click)="fight(false)"><i-g name="Swords"/><span>委託 · {{job.task}}<small>{{job.name}}　{{['尋常','進階','凶險'][job.difficulty]}}　閱歷 +{{job.difficulty===2?2:1}}</small><small>{{e.traits[job.trait]}} · {{e.traitHelp[job.trait]}}</small></span></button>
     <div class="row"><button (click)="startEscort()">護鏢</button><button (click)="open('arts')">練功</button><button (click)="open('inventory')">補給</button><button (click)="close()">離開</button></div>
   }
@@ -250,7 +254,7 @@
   }
   @case('loot'){
     <div class="big-icon"><i-g name="Gift"/></div>
-    <p class="center">{{lootText}}</p><button class="primary full" (click)="open('location')">收下</button>
+    <p class="center">{{lootText}}</p><button class="primary full" (click)="close()">收下</button>
   }
   @case('status'){
     <div class="profile"><game-portrait [face]="p.face" [hair]="p.hair" [robe]="p.robe" [gear]="p.gear" [eyes]="p.eyes" [nose]="p.nose" [jaw]="p.jaw"/>
@@ -304,10 +308,46 @@
     @if(earned){<p class="center">{{earned}}</p><button class="primary full" (click)="drill()">繼續練功</button>}@else{
     <div class="row"><span>{{training.moves}} 步</span><button (click)="training.assist()">提示</button><button (click)="drill()">換陣</button></div>}
   }
+  @case('tactical'){
+    <article>
+      <h3>一回合，一次出招</h3>
+      <p>點藍格走位，每回合可走 {{tactics?.stride}} 格。出招前按復位能退回本回合起點。也可先選招，步數足夠時會自動接近。點敵人會施展折柳劍。</p>
+      <h3>看準攻距</h3>
+      <p>格數依上下左右計算。劍氣能打三格，拳掌貼身威力提升 34%，雷勁可越過障礙。攻距不足時可以先移動再用守勢，等待下一回合。</p>
+      <h3>預判與掩護</h3>
+      <p>紅格預告敵人移動後能攻擊的範圍。重擊鎖定蓄力時的區域，移開即可躲過。站在掩體格時，距離兩格以上的敵方攻擊減傷 40%。</p>
+    </article>
+    <button class="primary full" (click)="close()">繼續戰鬥</button>
+  }
+  @case('paths'){
+    <p class="fine">三段奇遇可自由交錯進行。選擇會改變途中遇見的人、交手的對象與結局。</p>
+    @for(path of paths;track $index;let i=$index){
+      @if(nextMission(i);as m){
+        <button class="task" (click)="visit(m.site,false,m.region)"><i-g name="Feather"/>
+          <span>{{path.title}}<small>{{m.title}}　·　{{regions[m.region].name}} · {{regions[m.region].sites[m.site]}}</small></span>
+          <i-g name="ChevronRight"/></button>
+      }@else{<div class="task flex"><span>{{path.title}}<small>{{p.decisions?.[i]}}</small></span><em>已了結</em></div>}
+    }
+    <button class="full" (click)="open('journey')">主線見聞</button>
+  }
+  @case('local'){
+    <h3>{{region.name}}　·　寶箱 {{count}} / 3</h3>
+    <p class="fine">選擇目的地自動尋路。途中可手動改道，或按 E 與身旁的人互動。</p>
+    @for(site of region.sites;track site;let i=$index){
+      <div class="route-row">
+        <button class="site" [class.selected]="localGoal&&goal.site===i" (click)="visit(i)">
+          <i-g [name]="localGoal&&goal.site===i?'Sword':errands.includes(i)?'Feather':side(i)?'ScrollText':'MapPin'"/>
+          {{site}} <small>{{resident(p.region,i).name}} {{localGoal&&goal.site===i?' · 主線':side(i)?' · 支線':errands.includes(i)?' · 奇遇':''}}</small>
+        </button>
+        @if(chest(i)){<button class="coffer" (click)="visit(i,true)" [attr.aria-label]="site+' 寶箱'"><i-g name="Gift"/></button>}
+      </div>
+    }
+    <div class="row"><button (click)="open('paths')">奇遇</button><button class="primary" (click)="open('world')">天下輿圖</button></div>
+  }
   @case('world'){
     <div class="atlas">@for(r of regions;track r.name;let i=$index){
-      <button [disabled]="area < i" [class.selected]="p.region===i" (click)="travel(i)" [style.background-image]="'linear-gradient(0deg,#061518e6,transparent),url(art/region-'+i+'.webp)'">
-      {{r.name}}<small>{{area < i?'第 '+(i*8+1)+' 回':p.region===i?'所在地':'前往'}}</small></button>
+      <button [class.selected]="p.region===i" (click)="travel(i)" [style.background-image]="'linear-gradient(0deg,#061518e6,transparent),url(art/region-'+i+'.webp)'">
+      {{r.name}}<small>{{p.region===i?'所在地':area===i&&!done?'主線所在':'前往'}}</small></button>
     }</div>
   }
   @case('journey'){
@@ -321,7 +361,7 @@
   }
   @case('result'){
     <p class="center">{{battle?.name}}　·　{{battle?.turn}} 回合</p><p class="center accent">{{result}}</p>
-    <button class="primary full" (click)="leaveResult()">{{battle?.main&&battle?.victory?'繼續故事':'返回江湖'}}</button>
+    <button class="primary full" (click)="leaveResult()">{{(battle?.main||excursion)&&battle?.victory?'繼續故事':'返回江湖'}}</button>
   }
   @case('abandon'){
     <p>撤退會結束這場戰鬥，已使用的藥品不會退回。</p><div class="row"><button (click)="retreat()">撤退</button><button class="primary" (click)="close()">繼續戰鬥</button></div>

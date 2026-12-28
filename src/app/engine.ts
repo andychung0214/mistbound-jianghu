@@ -24,6 +24,10 @@ export function randomize(){
   return a;
 }
 export interface Save extends Hero {
+  position?:{x:number;z:number;region:number};
+  branches?:number[];
+  visits?:number[];
+  decisions?:string[];
   v:1; chapter:number; region:number; site:number; exp:number; mastery:number[]; active:number[];
   silver:number; pills:number; elixirs:number; chests:number[]; choices:number[];
   weapon:number; armor:number; forged:number[]; wins:number; renown:number;
@@ -66,8 +70,12 @@ export function loot(p:Save,site:number){
 export function validSave(x:any): x is Save{
   const range=(v:unknown,lo:number,hi:number)=>typeof v==='number'&&Number.isInteger(v)&&v>=lo&&v<=hi;
   const list=(a:any,n:number,max:number,min=0)=>Array.isArray(a)&&a.length===n&&a.every(v=>range(v,min,max));
+  if(x?.position!==undefined&&(!x.position||!Number.isFinite(x.position.x)||!Number.isFinite(x.position.z)||!range(x.position.region,0,11)))return false;
+  if(x?.branches!==undefined&&!list(x.branches,3,7,-1))return false;
+  if(x?.visits!==undefined&&!list(x.visits,72,Number.MAX_SAFE_INTEGER))return false;
+  if(x?.decisions!==undefined&&(!Array.isArray(x.decisions)||x.decisions.length>3||!x.decisions.every((v:any)=>typeof v==='string'&&v.length<=120)))return false;
   return !!x && x.v===1&&typeof x.long==='boolean'&&typeof x.name==='string'&&x.name.length>0&&x.name.length<=16&&x.name.trim().length>0
-    && range(x.chapter,0,96)&&range(x.region,0,current(x))&&range(x.site,0,5)&&range(x.ending,-1,2)&&(x.chapter===96?x.ending>=0:x.ending===-1)
+    && range(x.chapter,0,96)&&range(x.region,0,11)&&range(x.site,0,5)&&range(x.ending,-1,2)&&(x.chapter===96?x.ending>=0:x.ending===-1)
     &&list(x.attributes,6,18,4)&&x.attributes.reduce((n:number,a:number)=>n+a,0)===60&&list(x.mastery,arts.length,9800)&&list(x.choices,12,1,-1)&&list(x.forged,2,12)
     &&Array.isArray(x.active)&&x.active.length>=2&&x.active[0]===0&&x.active[1]===1&&new Set(x.active).size===x.active.length&&x.active.length<=4&&list(x.active,x.active.length,unlocked(x)-1)
     &&Array.isArray(x.chests)&&x.chests.length<=36&&list(x.chests,x.chests.length,71)
@@ -130,9 +138,11 @@ export class Battle {
     this.pattern=patterns[main?(stage-1)%6:(p.wins+p.site)%6];
   }
   get intent(){
+    const move=this.pattern[(this.turn-1)%this.pattern.length];
+    if(move===1||move===2)return move;
     if(this.trait===1&&this.turn%3===0)return 3;
     if(this.trait===7&&this.turn%4===0)return 6;
-    return this.pattern[(this.turn-1)%this.pattern.length];
+    return move;
   }
   get victory(){return this.foe<=0;}
   get lost(){return this.hp<=0;}
@@ -142,7 +152,7 @@ export class Battle {
     if(id===-3)return this.p.elixirs>0&&this.mp<qi(this.p);
     return this.p.active.includes(id)&&this.mp>=cost(id);
   }
-  act(id:number,rng=Math.random):Effect {
+  act(id:number,rng=Math.random,terrain=1):Effect {
     const p=this.p;
     if(!this.can(id)||this.lost||this.victory)throw Error('無法出招');
     this.guard=id===-1;this.block=false;
@@ -168,21 +178,21 @@ export class Battle {
     if(id===6||id===12)this.hp=Math.min(health(p),this.hp+Math.ceil(amount*.2));
     if(id===7)this.mp+=12;
     this.mp=Math.min(qi(p),this.mp-cost(id)+(id===0?8:id===1?14:0)+Math.floor(p.attributes[1]/5));
-    const hit=Math.max(1,Math.round(amount*(.94+rng()*.12)));
+    const hit=Math.max(1,Math.round(amount*terrain*(.94+rng()*.12)));
     this.foe=Math.max(0,this.foe-hit);
     train(p,id,p.long?2:25);
     return {label:art.name+(counter?'・破防':weak?'・克制':''),hp:hit,critical};
   }
-  respond(rng=Math.random):Effect{
+  respond(rng=Math.random,terrain=1):Effect{
     const i=this.intent;
     const fire=this.fire > 0?Math.round(power(this.p)*.34):0;
     if(this.fire>0)this.fire--;this.foe=Math.max(0,this.foe-fire);
     if(this.victory)return {label:'燎火',hp:0,recoil:fire};
     const scale=(this.trait===0&&this.foe<this.max/2?1.5:this.trait===5?1.28:1)*(this.boss&&this.foe<this.max*.35?1.22:1);
-    let amount=this.atk*[1,0,2.7,.34,1.85,.84,0][i]*scale;
+    let amount=this.atk*[1,0,2.7,.34,1.85,.84,0][i]*scale*terrain;
     const dodge=amount>0&&rng()<this.p.attributes[5]*.007;
     if(i===6)this.foe=Math.min(this.max,this.foe+Math.floor(this.max*.07));
-    if(this.trait===2&&!this.guard&&amount)this.poison=3;
+    if(this.trait===2&&!this.guard&&amount&&!dodge)this.poison=3;
     if(this.guard||this.block)amount*=this.guard?.18:.33;
     if(dodge)amount=0;
     if(amount&&!this.guard&&(i===5||this.trait===6))this.mp=Math.max(0,this.mp-(i===5?20:7));
